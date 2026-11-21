@@ -1,0 +1,18 @@
+{
+  "name": "csen503-realtime-chat",
+  "version": "1.0.0",
+  "description": "CSEN 503 project: real-time client-server messaging system (WebSocket + raw TCP, JSON + custom CTP protocols)",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning server/index.js",
+    "cli": "node --no-warnings=ExperimentalWarning clients/tcp-client.js",
+    "bench": "node --no-warnings=ExperimentalWarning bench/benchmark.js",
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "license": "MIT"
+}
