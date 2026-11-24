@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cut, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>LAN Chat</title>
+    <link rel="stylesheet" href="/public/style.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E💬%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <!-- ============ Login / register ============ -->
+    <section id="login" class="screen login hidden">
+      <form id="login-form" class="card" autocomplete="on">
+        <div class="brand">
+          <div class="logo">💬</div>
+          <h1>LAN Chat</h1>
+          <p class="muted">CSEN 503 · real-time messaging</p>
+        </div>
+
+        <label>Username <input id="username" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" /></label>
+        <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required minlength="4" /></label>
+
+        <fieldset class="protocol-picker">
+          <legend>Application-layer protocol</legend>
+          <label class="seg"><input type="radio" name="proto" value="json" /> <span>JSON</span></label>
+          <label class="seg"><input type="radio" name="proto" value="ctp" /> <span>CTP (custom)</span></label>
+        </fieldset>
+
+        <p id="login-error" class="error" role="alert"></p>
+        <div class="row">
+          <button type="submit" data-action="login" class="primary">Log in</button>
+          <button type="submit" data-action="register">Register</button>
+        </div>
+        <p class="muted small" id="server-line"></p>
+      </form>
+    </section>
+
+    <!-- ============ Main chat UI ============ -->
+    <section id="app" class="screen app hidden">
+      <aside id="sidebar" class="sidebar">
+        <header class="bar">
+          <div class="me">
+            <span id="me-dot" class="dot"></span>
+            <div>
+              <strong id="me-name"></strong>
+              <div class="muted small"><span id="conn-status">offline</span> · <span id="proto-badge"></span> · <button id="rtt" class="text-btn rtt-btn" title="Run a latency test">– ms</button></div>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="new-group" class="icon" title="New group" aria-label="New group">＋</button>
+            <button id="logout" class="text-btn" title="Log out">Log out</button>
+          </div>
+        </header>
+        <div id="offline-banner" class="banner hidden">Offline - messages are queued and will be sent automatically.</div>
+        <input id="search" class="search" placeholder="Search people and groups" />
+        <ul id="chat-list" class="chat-list"></ul>
+      </aside>
+
+      <main id="conversation" class="conversation">
+        <header class="bar">
+          <button id="back" class="icon back" aria-label="Back">‹</button>
+          <div class="peer">
+            <strong id="peer-name">Select a chat</strong>
+            <div id="peer-sub" class="muted small"></div>
+          </div>
+        </header>
+        <div id="conv-banner" class="banner hidden">Offline - messages are queued and will be sent automatically.</div>
+        <div id="messages" class="messages" aria-live="polite">
+          <div class="empty muted">Pick someone on the left to start chatting.</div>
+        </div>
+        <form id="composer" class="composer hidden">
+          <textarea id="text" rows="1" maxlength="4000" placeholder="Message" enterkeyhint="send"></textarea>
+          <button type="submit" class="primary send" aria-label="Send">➤</button>
+        </form>
+      </main>
+    </section>
+
+    <!-- ============ New group dialog ============ -->
+    <dialog id="group-dialog">
+      <form method="dialog" id="group-form">
+        <h2>New group</h2>
+        <label>Group name <input id="group-name" required maxlength="60" /></label>
+        <p class="muted small">Members</p>
+        <ul id="group-members" class="member-list"></ul>
+        <div class="row">
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="create" class="primary">Create</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ============ Network test dialog ============ -->
+    <dialog id="net-dialog">
+      <form method="dialog">
+        <h2>Network test</h2>
+        <p class="muted small">Sends 30 PINGs to the server and measures the round-trip time. Run it near and far from the Wi-Fi router to compare.</p>
+        <pre id="net-result" class="net-result">Not run yet.</pre>
+        <div class="row">
+          <button value="close">Close</button>
+          <button type="button" id="net-run" class="primary">Run test</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/public/app.js"></script>
+  </body>
+</html>
