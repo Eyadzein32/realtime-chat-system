@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Server metrics · LAN Chat</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E📊%3C/text%3E%3C/svg%3E" />
+    <!--
+      public/dashboard.html — live server metrics for monitoring and debugging.
+      Polls GET /api/metrics once per second (plain HTTP request/response) and
+      redraws. Open on the laptop: http://localhost:3000/dashboard
+    -->
+    <style>
+      .viz-root {
+        color-scheme: light;
+        --surface-0: #f4f4f2;
+        --surface-1: #fcfcfb;
+        --text-primary: #0b0b0b;
+        --text-secondary: #52514e;
+        --text-muted: #7a7974;
+        --grid: #e6e5e0;
+        --series-1: #2a78d6;
+        --good: #008300;
+        --critical: #e34948;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:where(:not([data-theme='light'])) .viz-root {
+          color-scheme: dark;
+          --surface-0: #111110;
+          --surface-1: #1a1a19;
+          --text-primary: #f0efec;
+          --text-secondary: #c3c2b7;
+          --text-muted: #8f8e86;
+          --grid: #2c2c2a;
+          --series-1: #3987e5;
+          --good: #0ca30c;
+          --critical: #e66767;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 1.2rem; }
+      h1 { margin: 0; font-size: 1.3rem; }
+      h2 { font-size: 0.95rem; margin: 0 0 0.6rem; color: var(--text-primary); }
+      header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+      .sub { color: var(--text-secondary); }
+      .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.7rem; margin-bottom: 1rem; }
+      .tile, .panel { background: var(--surface-1); border-radius: 12px; padding: 0.8rem 0.9rem; border: 1px solid var(--grid); }
+      .tile .label { color: var(--text-secondary); font-size: 0.8rem; }
+      .tile .value { font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .tile .unit { font-size: 0.85rem; color: var(--text-muted); font-weight: 400; }
+      .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.7rem; margin-bottom: 1rem; }
+      .chart { position: relative; }
+      .chart svg { width: 100%; height: 180px; display: block; }
+      .chart .axis text { fill: var(--text-muted); font-size: 11px; }
+      .chart .grid line { stroke: var(--grid); }
+      .tooltip {
+        position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--grid);
+        border-radius: 8px; padding: 0.3rem 0.5rem; font-size: 0.8rem; color: var(--text-primary);
+        box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); white-space: nowrap; display: none;
+      }
+      table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--grid); }
+      th { color: var(--text-secondary); font-weight: 600; font-size: 0.8rem; }
+      td.num, th.num { text-align: right; }
+      .state { display: inline-flex; align-items: center; gap: 0.3rem; }
+      .state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+      .ok { color: var(--good); }
+      .bad { color: var(--critical); }
+      .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.7rem; }
+      code { font-size: 0.85em; }
+    </style>
+  </head>
+  <body>
+    <div class="viz-root">
+      <header>
+        <div>
+          <h1>Server metrics</h1>
+          <div class="sub" id="addr">loading…</div>
+        </div>
+        <div class="sub"><span id="live" class="state bad">disconnected</span> · uptime <span id="uptime">–</span></div>
+      </header>
+
+      <section class="tiles" id="tiles"></section>
+
+      <section class="charts">
+        <div class="panel chart" id="chart-msgs"><h2>Messages stored per second (last 60 s)</h2></div>
+        <div class="panel chart" id="chart-bytes"><h2>Bytes per second, in + out (last 60 s)</h2></div>
+      </section>
+
+      <section class="panel" style="margin-bottom: 0.7rem">
+        <h2>Active connections</h2>
+        <table>
+          <thead>
+            <tr><th>#</th><th>User</th><th>Protocol</th><th>Remote address</th><th class="num">RTT (ms)</th><th class="num">Frames in / out</th><th class="num">Bytes in / out</th><th class="num">Connected (s)</th></tr>
+          </thead>
+          <tbody id="conns"></tbody>
+        </table>
+      </section>
+
+      <section class="two">
+        <div class="panel">
+          <h2>Traffic per protocol (since start)</h2>
+          <table>
+            <thead><tr><th>Protocol</th><th class="num">Active</th><th class="num">Messages</th><th class="num">Frames in / out</th><th class="num">Bytes in / out</th></tr></thead>
+            <tbody id="protos"></tbody>
+          </table>
+        </div>
+        <div class="panel">
+          <h2>Reliability counters</h2>
+          <table><tbody id="counters"></tbody></table>
+        </div>
+      </section>
+    </div>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString());
+      const fmtBytes = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`);
+
+      // ---------- tiny SVG line chart: one series, crosshair + tooltip on hover ----------
+      function lineChart(container, valueFmt) {
+        const W = 600, H = 180, P = { l: 44, r: 10, t: 8, b: 22 };
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        svg.setAttribute('preserveAspectRatio', 'none');
+        const tip = document.createElement('div');
+        tip.className = 'tooltip';
+        container.append(svg, tip);
+        let points = [];
+
+        function draw(series) {
+          points = series;
+          const max = Math.max(1, ...series.map((p) => p.v));
+          const niceMax = 4 * niceStep(max / 4); // 4 equal gridline steps with round labels
+          const x = (i) => P.l + (i / 59) * (W - P.l - P.r);
+          const y = (v) => H - P.b - (v / niceMax) * (H - P.t - P.b);
+          let html = '<g class="grid">';
+          for (let k = 0; k <= 4; k++) {
+            const v = (niceMax * k) / 4;
+            html += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke-width="1"/>`;
+          }
+          html += '</g><g class="axis">';
+          for (let k = 0; k <= 4; k++) {
+            const v = (niceMax * k) / 4;
+            html += `<text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end">${valueFmt(v, true)}</text>`;
+          }
+          html += `<text x="${P.l}" y="${H - 6}">-60 s</text><text x="${W - P.r}" y="${H - 6}" text-anchor="end">now</text></g>`;
+          const offset = 60 - series.length;
+          if (series.length > 1) {
+            const d = series.map((p, i) => `${i ? 'L' : 'M'}${x(i + offset).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+            html += `<path d="${d}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+          }
+          html += `<line id="xh" y1="${P.t}" y2="${H - P.b}" stroke="var(--text-muted)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>`;
+          svg.innerHTML = html;
+          svg._geom = { x, y, offset };
+        }
+
+        svg.addEventListener('pointermove', (e) => {
+          if (!points.length) return;
+          const r = svg.getBoundingClientRect();
+          const sx = ((e.clientX - r.left) / r.width) * W;
+          const { x, offset } = svg._geom;
+          let idx = Math.round(((sx - P.l) / (W - P.l - P.r)) * 59) - offset;
+          idx = Math.max(0, Math.min(points.length - 1, idx));
+          const p = points[idx];
+          const xh = svg.querySelector('#xh');
+          xh.setAttribute('x1', x(idx + offset));
+          xh.setAttribute('x2', x(idx + offset));
+          xh.setAttribute('visibility', 'visible');
+          tip.style.display = 'block';
+          tip.textContent = `${new Date(p.t).toLocaleTimeString()} · ${valueFmt(p.v)}`;
+          const left = ((x(idx + offset) / W) * r.width) + 12;
+          tip.style.left = `${Math.min(left, r.width - tip.offsetWidth - 4)}px`;
+          tip.style.top = '34px';
+        });
+        svg.addEventListener('pointerleave', () => {
+          tip.style.display = 'none';
+          svg.querySelector('#xh')?.setAttribute('visibility', 'hidden');
+        });
+        return draw;
+      }
+      function niceStep(v) {
+        if (v <= 0.25) return 0.25;
+        const p = 10 ** Math.floor(Math.log10(v));
+        for (const m of [1, 2, 5, 10]) if (m * p >= v) return m * p;
+        return 10 * p;
+      }
+
+      const drawMsgs = lineChart($('chart-msgs'), (v, axis) => (axis ? fmt(v) : `${fmt(v)} msg/s`));
+      const drawBytes = lineChart($('chart-bytes'), (v, axis) => (axis ? fmtBytes(Math.round(v)).replace(' ', '') : `${fmtBytes(v)}/s`));
+
+      // ---------- page ----------
+      function tile(label, value, unit = '') {
+        return `<div class="tile"><div class="label">${label}</div><div class="value">${value}<span class="unit"> ${unit}</span></div></div>`;
+      }
+      const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+      async function loadInfo() {
+        try {
+          const info = await (await fetch('/api/info')).json();
+          $('addr').innerHTML = info.lan.length
+            ? info.lan.map((a) => `Phones: <code>http://${a.address}:${info.httpPort}</code> · TCP/CTP <code>${a.address}:${info.tcpPort}</code> (${esc(a.iface)}, ${a.cidr})`).join('<br>')
+            : 'No LAN address - connect the laptop to Wi-Fi';
+        } catch {}
+      }
+
+      async function refresh() {
+        let m;
+        try {
+          m = await (await fetch('/api/metrics', { cache: 'no-store' })).json();
+          $('live').className = 'state ok';
+          $('live').textContent = 'live';
+        } catch {
+          $('live').className = 'state bad';
+          $('live').textContent = 'server unreachable';
+          return;
+        }
+        $('uptime').textContent = `${m.uptimeSec}s`;
+        $('tiles').innerHTML =
+          tile('Active connections', fmt(m.activeConnections)) +
+          tile('Online users', fmt(m.onlineUsers.length)) +
+          tile('Messages / s', fmt(m.rates.messagesPerSec)) +
+          tile('Inbound rate', fmtBytes(m.rates.bytesInPerSec), '/s') +
+          tile('Outbound rate', fmtBytes(m.rates.bytesOutPerSec), '/s') +
+          tile('Avg client RTT', m.avgRttMs ?? '–', 'ms') +
+          tile('Server processing', m.serverProcessingMs.avg ?? '–', 'ms avg') +
+          tile('Messages stored', fmt(m.storedMessagesTotal)) +
+          tile('Registered users', fmt(m.registeredUsers));
+
+        drawMsgs(m.history.map((h) => ({ t: h.t, v: h.msgsPerSec })));
+        drawBytes(m.history.map((h) => ({ t: h.t, v: h.bytesInPerSec + h.bytesOutPerSec })));
+
+        $('conns').innerHTML = m.connections.length
+          ? m.connections
+              .map(
+                (c) => `<tr><td>${c.id}</td><td>${esc(c.username ?? '(not logged in)')}</td><td>${c.protocol}</td><td>${esc(c.remote)}</td>
+                <td class="num">${c.rttMs ?? '–'}</td><td class="num">${fmt(c.framesIn)} / ${fmt(c.framesOut)}</td>
+                <td class="num">${fmtBytes(c.bytesIn)} / ${fmtBytes(c.bytesOut)}</td><td class="num">${fmt(c.connectedSec)}</td></tr>`,
+              )
+              .join('')
+          : '<tr><td colspan="8" style="color:var(--text-muted)">No clients connected</td></tr>';
+
+        $('protos').innerHTML =
+          Object.entries(m.perProtocol)
+            .map(
+              ([p, s]) => `<tr><td>${p}</td><td class="num">${fmt(m.activeByProtocol[p] ?? 0)}</td><td class="num">${fmt(s.messages)}</td>
+              <td class="num">${fmt(s.framesIn)} / ${fmt(s.framesOut)}</td><td class="num">${fmtBytes(s.bytesIn)} / ${fmtBytes(s.bytesOut)}</td></tr>`,
+            )
+            .join('') || '<tr><td colspan="5" style="color:var(--text-muted)">No traffic yet</td></tr>';
+
+        const c = m.counters;
+        const rows = [
+          ['Connections opened / closed', `${fmt(c.connectionsOpened)} / ${fmt(c.connectionsClosed)}`],
+          ['Live deliveries (pushed instantly)', fmt(c.liveDeliveries)],
+          ['Replayed by SYNC after reconnect', fmt(c.syncReplayed)],
+          ['Duplicates suppressed (retransmissions)', fmt(c.duplicatesSuppressed)],
+          ['Rejected frames (ERROR sent)', fmt(c.protocolErrors)],
+          ['Dead sockets closed by heartbeat', fmt(c.heartbeatTimeouts)],
+          ['Max server processing time', `${m.serverProcessingMs.max} ms`],
+        ];
+        $('counters').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join('');
+      }
+
+      loadInfo();
+      refresh();
+      setInterval(refresh, 1000);
+    </script>
+  </body>
+</html>
